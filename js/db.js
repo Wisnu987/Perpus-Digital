@@ -233,6 +233,14 @@ class SmartLibraryDB {
         return this._post('delete_anggota', { id_anggota });
     }
 
+    getAnggotaTrash() {
+        return this._get('anggota_trash');
+    }
+
+    restoreAnggota(trash_id) {
+        return this._post('restore_anggota', { trash_id: Number(trash_id) });
+    }
+
     getStafList() {
         return this._get('staf_list');
     }

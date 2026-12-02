@@ -64,6 +64,7 @@ $getActions = [
     'katalog_stok',
     'inventaris_list',
     'anggota_list',
+    'anggota_trash',
     'staf_list',
     'peminjaman_list',
     'pengembalian_list',
@@ -91,6 +92,7 @@ $postActions = [
     'create_anggota',
     'update_anggota',
     'delete_anggota',
+    'restore_anggota',
     'save_staf',
     'delete_staf',
     'create_peminjaman',
@@ -125,6 +127,7 @@ try {
                 (string)($_GET['tipe'] ?? 'ALL'),
                 (string)($_GET['search'] ?? '')
             ),
+            'anggota_trash' => $service->getAnggotaTrash(),
             'staf_list' => $service->getStafList(),
             'peminjaman_list' => $service->getPeminjamanList(
                 (string)($_GET['status'] ?? 'ALL'),
@@ -200,6 +203,7 @@ try {
                 isset($body['id_anggota']) ? (string)$body['id_anggota'] : null
             ),
             'delete_anggota' => $service->deleteAnggota((string)($body['id_anggota'] ?? '')),
+            'restore_anggota' => $service->restoreAnggota((int)($body['trash_id'] ?? 0)),
             'save_staf' => $service->saveStaf(
                 is_array($body['payload'] ?? null) ? $body['payload'] : $body,
                 (bool)($body['isEdit'] ?? false)

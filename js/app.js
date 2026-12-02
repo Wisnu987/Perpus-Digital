@@ -1512,12 +1512,56 @@ async function openMemberModal(editId = null) {
 async function handleDeleteMember(idAnggota, nama) {
     const ok = await confirmAction({
         title: 'Hapus Anggota',
-        message: `Hapus anggota "${nama}" (${idAnggota})?`
+        message: `Hapus anggota "${nama}" (${idAnggota})? Data dapat dipulihkan dari Riwayat Terhapus.`
     });
     if (!ok) return;
     try {
         await window.SmartDB.deleteAnggota(idAnggota);
-        showToast('Anggota dihapus', 'success');
+        showToast('Anggota dihapus (tersimpan di Riwayat Terhapus)', 'success');
+        await refreshMembersView();
+    } catch (err) {
+        showToast(err.message, 'error');
+    }
+}
+
+async function openMemberTrashModal() {
+    if (!isStaff()) return;
+    try {
+        const rows = await window.SmartDB.getAnggotaTrash();
+        const list = Array.isArray(rows) ? rows : [];
+        const bodyHtml = list.length === 0
+            ? '<div class="empty-hint">Belum ada data anggota yang terhapus.</div>'
+            : list.map((r) => {
+                const ident = r.tipe_anggota === 'Siswa'
+                    ? `NISN: ${r.nisn || '—'} • Kelas ${r.kelas || '—'}`
+                    : `NIP: ${r.nip || '—'} • ${r.unit_kerja_mata_pelajaran || '—'}`;
+                const deletedAt = r.deleted_at ? String(r.deleted_at).slice(0, 16).replace('T', ' ') : '—';
+                return `
+                    <div class="copy-item-row">
+                        <div>
+                            <div class="u-bold"><span class="mono">${escapeHtml(r.id_anggota)}</span> — ${escapeHtml(r.nama)} ${statusBadge(r.tipe_anggota)}</div>
+                            <div class="cell-sub mono">${escapeHtml(ident)} • Dihapus: ${escapeHtml(deletedAt)}</div>
+                        </div>
+                        <button type="button" class="btn btn-sm btn-primary" data-action="restore-member" data-id="${Number(r.trash_id)}">Pulihkan</button>
+                    </div>
+                `;
+            }).join('');
+
+        openModal('Riwayat Anggota Terhapus', `
+            <p class="cell-sub u-mb-md">Data anggota yang terhapus tersimpan di arsip internal dan dapat dipulihkan kembali.</p>
+            <div class="copy-checklist">${bodyHtml}</div>
+        `);
+    } catch (err) {
+        showToast(err.message, 'error');
+    }
+}
+
+async function handleRestoreMember(trashId) {
+    if (!isStaff()) return;
+    try {
+        const restoredId = await window.SmartDB.restoreAnggota(trashId);
+        showToast(`Anggota ${restoredId} berhasil dipulihkan`, 'success');
+        await openMemberTrashModal();
         await refreshMembersView();
     } catch (err) {
         showToast(err.message, 'error');
@@ -1942,6 +1986,8 @@ function bindEvents() {
             openMemberModal(btn.dataset.id);
         } else if (action === 'delete-member') {
             handleDeleteMember(btn.dataset.id, btn.dataset.name);
+        } else if (action === 'restore-member') {
+            handleRestoreMember(Number(btn.dataset.id));
         } else if (action === 'edit-staf') {
             openStafModal(btn.dataset.id);
         } else if (action === 'delete-staf') {
@@ -2035,6 +2081,7 @@ function bindEvents() {
 
     $('btn-open-categories').onclick = openCategoriesModal;
     $('btn-open-add-katalog').onclick = () => openKatalogModal(null);
+    $('btn-open-member-trash').onclick = openMemberTrashModal;
     $('btn-open-add-member').onclick = () => openMemberModal(null);
     $('btn-open-add-staf').onclick = () => openStafModal(null);
 

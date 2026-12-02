@@ -323,6 +323,24 @@ class SmartLibraryService
         ], 'Hapus anggota');
     }
 
+    public function getAnggotaTrash(): mixed
+    {
+        return $this->client->rpc('rpc_get_anggota_trash', [
+            'p_token' => $this->token(),
+        ], 'Ambil arsip anggota terhapus');
+    }
+
+    public function restoreAnggota(int $trashId): mixed
+    {
+        if ($trashId <= 0) {
+            throw new InvalidArgumentException('ID arsip anggota tidak valid.', 400);
+        }
+        return $this->client->rpc('rpc_restore_anggota', [
+            'p_token' => $this->token(),
+            'p_trash_id' => $trashId,
+        ], 'Pulihkan anggota');
+    }
+
     public function getStafList(): mixed
     {
         return $this->client->rpc('rpc_get_staf_list', [

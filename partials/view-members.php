@@ -5,6 +5,7 @@
                             <h1 class="page-title">Keanggotaan &amp; Struktur Staf</h1>
                         </div>
                         <div id="staff-member-actions" class="hidden header-btn-group">
+                            <button type="button" class="btn" id="btn-open-member-trash">Riwayat Terhapus</button>
                             <button type="button" class="btn btn-primary" id="btn-open-add-member">+ Tambah Anggota</button>
                             <button type="button" class="btn hidden" id="btn-open-add-staf">+ Tambah Staf</button>
                         </div>
