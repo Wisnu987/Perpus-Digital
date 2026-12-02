@@ -1,0 +1,17 @@
+DirectoryIndex index.php
+Options -Indexes
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteRule ^(includes|database|tests|graphify-out|\.agents)(/|$) - [F,L,NC]
+</IfModule>
+
+<FilesMatch "^(Dockerfile|\.dockerignore|\.gitignore|.*\.(sql|md|env))$">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>

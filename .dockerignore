@@ -1,0 +1,5 @@
+.git
+.agents
+graphify-out
+tests
+*.zip

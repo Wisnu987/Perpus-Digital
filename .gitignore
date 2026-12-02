@@ -1,0 +1,7 @@
+.agents/
+graphify-out/
+.env
+.env.*
+*.zip
+.DS_Store
+Thumbs.db
