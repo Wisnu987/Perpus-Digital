@@ -317,6 +317,8 @@ function syncRoleUI() {
         $('staf-table-wrap').classList.add('hidden');
         $('fines-toolbar').classList.add('hidden');
         $('fines-table-wrap').classList.add('hidden');
+        $('nav-fines-badge')?.classList.add('hidden');
+        $('mobile-fines-badge')?.classList.add('hidden');
     }
 
     const roleBanner = $('role-info-banner');
@@ -395,6 +397,7 @@ function openLoginModal() {
         btnLogout.onclick = async () => {
             await window.SmartDB.logout();
             saveSession(null);
+            syncRoleUI();
             closeModal();
             if (state.activeTab === 'circulation' || state.activeTab === 'members' || state.activeTab === 'fines') {
                 switchTab('catalog');
@@ -1997,12 +2000,9 @@ document.addEventListener('DOMContentLoaded', async () => {
         const status = await window.SmartDB.init();
         saveSession(status.auth || null);
         state.activeTab = state.auth ? 'circulation' : 'catalog';
+        updateConnectionStatus(status);
         syncRoleUI();
         switchTab(state.activeTab);
-        updateConnectionStatus(status);
-        if (status.schemaReady) {
-            await refreshAll();
-        }
     } catch (err) {
         saveSession(null);
         state.activeTab = 'catalog';
