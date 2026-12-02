@@ -4,10 +4,6 @@
                         <div>
                             <h1 class="page-title">Sirkulasi Peminjaman &amp; Pengembalian</h1>
                         </div>
-                        <div class="segmented-control" role="tablist" aria-label="Sub-tab Sirkulasi">
-                            <button type="button" class="segmented-btn active" data-circ-subtab="LOANS">Daftar Peminjaman</button>
-                            <button type="button" class="segmented-btn" data-circ-subtab="RETURNS">Riwayat Pengembalian</button>
-                        </div>
                     </div>
 
                     <div class="ledger-ribbon" aria-label="Ringkasan Sirkulasi">
@@ -45,7 +41,7 @@
                     </div>
 
                     <!-- Panel Form Transaksi (Hanya muncul untuk Staf yang Login) -->
-                    <div id="staff-circulation-forms" class="grid-2 hidden u-mb-lg">
+                    <div id="staff-circulation-forms" class="hidden u-mb-lg">
                         <div class="card">
                             <div class="card-title">
                                 <h2 class="card-heading">Catat Peminjaman Baru</h2>
@@ -83,71 +79,28 @@
                                 <button type="submit" class="btn btn-primary u-full">Simpan Transaksi Peminjaman</button>
                             </form>
                         </div>
+                    </div>
 
-                        <div class="card">
-                            <div class="card-title">
-                                <h2 class="card-heading">Proses Pengembalian &amp; Denda</h2>
-                                <span class="badge badge-ok mono" id="next-return-id-badge">PG---</span>
+                    <div id="circ-toolbar" class="toolbar hidden">
+                        <div class="toolbar-left">
+                            <div class="segmented-control" role="tablist" aria-label="Sub-tab Sirkulasi">
+                                <button type="button" class="segmented-btn active" data-circ-subtab="LOANS">Daftar Peminjaman</button>
+                                <button type="button" class="segmented-btn" data-circ-subtab="RETURNS">Riwayat Pengembalian</button>
                             </div>
-                            <form id="form-new-return">
-                                <div class="form-grid-2">
-                                    <div class="field-group">
-                                        <label class="field-label" for="return-id-input">ID Pengembalian</label>
-                                        <input type="text" id="return-id-input" class="input mono" required maxlength="10" />
-                                    </div>
-                                    <div class="field-group">
-                                        <label class="field-label" for="return-loan-select">Transaksi Peminjaman Aktif</label>
-                                        <select id="return-loan-select" class="select" required></select>
-                                    </div>
-                                </div>
-                                <div class="form-grid-2">
-                                    <div class="field-group">
-                                        <label class="field-label" for="return-tgl-kembali">Tanggal Kembali</label>
-                                        <input type="date" id="return-tgl-kembali" class="input mono" required />
-                                    </div>
-                                    <div class="field-group">
-                                        <label class="field-label" for="return-hari-terlambat">Hari Terlambat (Otomatis)</label>
-                                        <input type="number" id="return-hari-terlambat" class="input mono" min="0" value="0" required />
-                                    </div>
-                                </div>
-                                <div class="field-group">
-                                    <span class="field-label">Eksemplar yang dikembalikan</span>
-                                    <div id="return-borrowed-copies-list" class="copy-checklist"></div>
-                                </div>
-                                <div class="panel-section">
-                                    <label class="copy-check-label u-bold">
-                                        <input type="checkbox" id="return-apply-fine-chk" />
-                                        <span>Catat sanksi / denda</span>
-                                    </label>
-                                    <div id="return-fine-fields" class="hidden u-mt-sm">
-                                        <div class="form-grid-2">
-                                            <input type="text" id="return-denda-id" class="input mono" placeholder="ID Denda (D006)" maxlength="10" aria-label="ID Denda" />
-                                            <input type="number" id="return-denda-jumlah" class="input mono" min="0" step="500" value="0" placeholder="Nominal Rp" aria-label="Nominal Denda" />
-                                        </div>
-                                        <input type="text" id="return-denda-jenis" class="input u-mt-sm" placeholder="Jenis Sanksi (misal: Keterlambatan 3 Hari)" maxlength="30" aria-label="Jenis Sanksi" />
-                                    </div>
-                                </div>
-                                <button type="submit" class="btn btn-primary u-full">Selesaikan Pengembalian</button>
-                            </form>
+                            <div id="circ-loan-filter-group" class="segmented-control">
+                                <button type="button" class="segmented-btn active" data-loan-filter="AKTIF">Aktif / Terlambat</button>
+                                <button type="button" class="segmented-btn" data-loan-filter="Selesai">Selesai</button>
+                                <button type="button" class="segmented-btn" data-loan-filter="ALL">Semua</button>
+                            </div>
+                            <div class="search-input-wrap">
+                                <input type="text" id="circ-search-input" class="input" placeholder="Cari ID pinjam atau nama anggota" aria-label="Cari peminjaman atau pengembalian" />
+                            </div>
                         </div>
+                        <span class="mono toolbar-meta" id="circ-loans-count"></span>
                     </div>
 
                     <!-- Sub-tab Daftar Peminjaman -->
                     <div id="circ-loans-wrap" class="hidden">
-                        <div class="toolbar">
-                            <div class="toolbar-left">
-                                <div class="segmented-control">
-                                    <button type="button" class="segmented-btn active" data-loan-filter="AKTIF">Aktif / Terlambat</button>
-                                    <button type="button" class="segmented-btn" data-loan-filter="Selesai">Selesai</button>
-                                    <button type="button" class="segmented-btn" data-loan-filter="ALL">Semua</button>
-                                </div>
-                                <div class="search-input-wrap">
-                                    <input type="text" id="circ-search-input" class="input" placeholder="Cari ID pinjam atau nama anggota" aria-label="Cari peminjaman" />
-                                </div>
-                            </div>
-                            <span class="mono toolbar-meta" id="circ-loans-count"></span>
-                        </div>
-
                         <div class="sheet">
                             <div class="table-wrap">
                                 <table class="data-table">

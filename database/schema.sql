@@ -1752,6 +1752,52 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION public.rpc_update_denda(
+    p_token TEXT,
+    p_id_denda VARCHAR(10),
+    p_jumlah_denda NUMERIC(10,2),
+    p_status_pembayaran VARCHAR(12),
+    p_tgl_bayar DATE DEFAULT NULL
+)
+RETURNS public.sanksi_denda
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, private, extensions
+AS $$
+DECLARE
+    v_staf public.staf%ROWTYPE;
+    v_denda public.sanksi_denda%ROWTYPE;
+    v_tgl_bayar DATE;
+BEGIN
+    v_staf := private.require_staf(p_token);
+
+    IF p_jumlah_denda IS NULL OR p_jumlah_denda < 0 THEN
+        RAISE EXCEPTION 'Jumlah denda tidak boleh bernilai negatif.';
+    END IF;
+    IF p_status_pembayaran NOT IN ('Lunas', 'Belum Lunas') THEN
+        RAISE EXCEPTION 'Status pembayaran tidak valid: %', p_status_pembayaran;
+    END IF;
+
+    v_tgl_bayar := CASE
+        WHEN p_status_pembayaran = 'Lunas' THEN COALESCE(p_tgl_bayar, CURRENT_DATE)
+        ELSE p_tgl_bayar
+    END;
+
+    UPDATE public.sanksi_denda
+    SET jumlah_denda = p_jumlah_denda,
+        status_pembayaran = p_status_pembayaran,
+        tgl_bayar = v_tgl_bayar
+    WHERE id_denda = p_id_denda
+    RETURNING * INTO v_denda;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Data denda % tidak ditemukan.', p_id_denda;
+    END IF;
+
+    RETURN v_denda;
+END;
+$$;
+
 CREATE OR REPLACE FUNCTION public.rpc_upsert_staf(
     p_token TEXT,
     p_id_staf VARCHAR(10),
@@ -1869,6 +1915,7 @@ REVOKE ALL ON FUNCTION public.rpc_delete_anggota(TEXT, VARCHAR) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.rpc_create_peminjaman(TEXT, VARCHAR, DATE, DATE, VARCHAR, JSONB) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.rpc_process_pengembalian(TEXT, VARCHAR, VARCHAR, DATE, INT, JSONB, JSONB) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.rpc_bayar_denda(TEXT, VARCHAR, DATE) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.rpc_update_denda(TEXT, VARCHAR, NUMERIC, VARCHAR, DATE) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.rpc_upsert_staf(TEXT, VARCHAR, VARCHAR, VARCHAR, TEXT, VARCHAR, BOOLEAN) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.rpc_delete_staf(TEXT, VARCHAR) FROM PUBLIC;
 
@@ -1901,6 +1948,7 @@ GRANT EXECUTE ON FUNCTION
     public.rpc_create_peminjaman(TEXT, VARCHAR, DATE, DATE, VARCHAR, JSONB),
     public.rpc_process_pengembalian(TEXT, VARCHAR, VARCHAR, DATE, INT, JSONB, JSONB),
     public.rpc_bayar_denda(TEXT, VARCHAR, DATE),
+    public.rpc_update_denda(TEXT, VARCHAR, NUMERIC, VARCHAR, DATE),
     public.rpc_upsert_staf(TEXT, VARCHAR, VARCHAR, VARCHAR, TEXT, VARCHAR, BOOLEAN),
     public.rpc_delete_staf(TEXT, VARCHAR)
 TO anon, authenticated;

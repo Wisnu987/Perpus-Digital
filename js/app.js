@@ -310,6 +310,7 @@ function syncRoleUI() {
     $('members-guest-lock').classList.toggle('hidden', authed);
     $('fines-guest-lock').classList.toggle('hidden', authed);
     if (!authed) {
+        $('circ-toolbar').classList.add('hidden');
         $('circ-loans-wrap').classList.add('hidden');
         $('circ-returns-wrap').classList.add('hidden');
         $('members-toolbar').classList.add('hidden');
@@ -540,7 +541,9 @@ function renderLoansTable() {
 
     state.loansCache = loans;
     const loansCountEl = $('circ-loans-count');
-    if (loansCountEl) loansCountEl.textContent = `${loans.length} transaksi`;
+    if (loansCountEl && state.circSubtab === 'LOANS') {
+        loansCountEl.textContent = `${loans.length} transaksi`;
+    }
 
     const tbody = $('circ-loans-tbody');
     if (loans.length === 0) {
@@ -570,13 +573,32 @@ function renderLoansTable() {
     }).join('');
 }
 
+function syncCirculationSubtabUI() {
+    $('circ-toolbar').classList.remove('hidden');
+    $('circ-loans-wrap').classList.toggle('hidden', state.circSubtab !== 'LOANS');
+    $('circ-returns-wrap').classList.toggle('hidden', state.circSubtab !== 'RETURNS');
+    $('circ-loan-filter-group').classList.toggle('hidden', state.circSubtab !== 'LOANS');
+}
+
 function renderReturnsTable() {
     if (!isStaff() && !isMember()) return;
 
     const returns = Array.isArray(state.returnsCache) ? state.returnsCache : [];
-    const filtered = isMember()
-        ? returns.filter((r) => r.peminjaman?.id_anggota === state.auth.user.id_anggota)
-        : returns;
+    const q = ($('circ-search-input')?.value || '').trim().toLowerCase();
+    const filtered = returns.filter((r) => {
+        if (isMember() && r.peminjaman?.id_anggota !== state.auth.user.id_anggota) return false;
+        if (q) {
+            const matched = [r.id_pengembalian, r.id_peminjaman, r.peminjaman?.id_anggota, r.peminjaman?.anggota?.nama]
+                .some((v) => String(v || '').toLowerCase().includes(q));
+            if (!matched) return false;
+        }
+        return true;
+    });
+
+    const countEl = $('circ-loans-count');
+    if (countEl && state.circSubtab === 'RETURNS') {
+        countEl.textContent = `${filtered.length} pengembalian`;
+    }
 
     const tbody = $('circ-returns-tbody');
     if (filtered.length === 0) {
@@ -612,6 +634,7 @@ async function refreshCirculationView() {
         state.loansAllCache = null;
         state.returnsCache = null;
         state.loansCache = [];
+        $('circ-toolbar').classList.add('hidden');
         $('circ-loans-wrap').classList.add('hidden');
         $('circ-returns-wrap').classList.add('hidden');
         $('circ-guest-lock').classList.remove('hidden');
@@ -620,8 +643,7 @@ async function refreshCirculationView() {
     }
 
     $('circ-guest-lock').classList.add('hidden');
-    $('circ-loans-wrap').classList.toggle('hidden', state.circSubtab !== 'LOANS');
-    $('circ-returns-wrap').classList.toggle('hidden', state.circSubtab !== 'RETURNS');
+    syncCirculationSubtabUI();
 
     const reqToken = window.SmartDB.sessionToken;
     const tasks = [
@@ -642,26 +664,18 @@ async function refreshCirculationView() {
 }
 
 async function loadCirculationFormOptions() {
-    const [nextPj, nextPg, nextD, anggotaList, availInv, activeLoans, borrowedInv] = await Promise.all([
+    const [nextPj, anggotaList, availInv] = await Promise.all([
         window.SmartDB.nextId('peminjaman', 'id_peminjaman', 'PJ', 3),
-        window.SmartDB.nextId('pengembalian', 'id_pengembalian', 'PG', 3),
-        window.SmartDB.nextId('sanksi_denda', 'id_denda', 'D', 3),
         window.SmartDB.getAnggotaList(),
-        window.SmartDB.getInventarisList({ status: 'Tersedia' }),
-        window.SmartDB.getPeminjamanList({ status: 'AKTIF' }),
-        window.SmartDB.getInventarisList({ status: 'Dipinjam' })
+        window.SmartDB.getInventarisList({ status: 'Tersedia' })
     ]);
 
     $('loan-id-input').value = nextPj;
     $('next-loan-id-badge').textContent = nextPj;
-    $('return-id-input').value = nextPg;
-    $('next-return-id-badge').textContent = nextPg;
-    $('return-denda-id').value = nextD;
 
     const today = window.DateUtil.todayLocalISO();
     if (!$('loan-tgl-pinjam').value) $('loan-tgl-pinjam').value = today;
     if (!$('loan-tgl-tempo').value) $('loan-tgl-tempo').value = window.DateUtil.addDaysISO(today, 7);
-    if (!$('return-tgl-kembali').value) $('return-tgl-kembali').value = today;
 
     $('loan-member-select').innerHTML = anggotaList.map((a) =>
         `<option value="${escapeHtml(a.id_anggota)}">${escapeHtml(a.id_anggota)} — ${escapeHtml(a.nama)} (${escapeHtml(a.tipe_anggota)})</option>`
@@ -673,33 +687,6 @@ async function loadCirculationFormOptions() {
     }
     state.availableCopiesCache = availInv;
     renderAvailableCopiesList();
-
-    const retLoanSel = $('return-loan-select');
-    retLoanSel.innerHTML = activeLoans.length === 0
-        ? '<option value="">Tidak ada peminjaman aktif</option>'
-        : activeLoans.map((l) =>
-            `<option value="${escapeHtml(l.id_peminjaman)}" data-tempo="${escapeHtml(l.tgl_jatuh_tempo)}">${escapeHtml(l.id_peminjaman)} — ${escapeHtml(l.anggota?.nama || l.id_anggota)} (Tempo: ${escapeHtml(l.tgl_jatuh_tempo)})</option>`
-        ).join('');
-
-    const borWrap = $('return-borrowed-copies-list');
-    borWrap.innerHTML = borrowedInv.length === 0
-        ? '<div class="empty-hint">Tidak ada eksemplar berstatus Dipinjam</div>'
-        : borrowedInv.map((c) => `
-            <div class="copy-item-row">
-                <label class="copy-check-label">
-                    <input type="checkbox" class="chk-return-copy" data-id-buku="${escapeHtml(c.id_buku)}" data-no="${Number(c.no_eksemplar)}" />
-                    <span class="mono u-bold">${escapeHtml(c.id_buku)} #${Number(c.no_eksemplar)}</span>
-                    <span>${escapeHtml(c.katalog_buku?.judul || '')}</span>
-                </label>
-                <select class="select ret-copy-cond ret-cond-select" data-key="${escapeHtml(c.id_buku)}#${Number(c.no_eksemplar)}" aria-label="Kondisi fisik buku ${escapeHtml(c.id_buku)}">
-                    <option value="Baik">Baik</option>
-                    <option value="Rusak">Rusak</option>
-                    <option value="Hilang">Hilang</option>
-                </select>
-            </div>
-        `).join('');
-
-    recomputeLateDays();
 }
 
 const MAX_VISIBLE_LOAN_COPIES = 100;
@@ -769,6 +756,7 @@ function renderAvailableCopiesList() {
 
 function recomputeLateDays() {
     const sel = $('return-loan-select');
+    if (!sel) return;
     const opt = sel.options[sel.selectedIndex];
     const tempo = opt?.dataset?.tempo;
     const tglKembali = $('return-tgl-kembali').value;
@@ -783,10 +771,148 @@ function recomputeLateDays() {
     }
 }
 
-function selectLoanForReturn(idPeminjaman) {
-    $('return-loan-select').value = idPeminjaman;
-    recomputeLateDays();
-    $('return-loan-select').scrollIntoView({ behavior: 'smooth', block: 'center' });
+async function openReturnModal(idPeminjaman) {
+    if (!isStaff()) return;
+    try {
+        const [nextPg, nextD, activeLoans, borrowedInv] = await Promise.all([
+            window.SmartDB.nextId('pengembalian', 'id_pengembalian', 'PG', 3),
+            window.SmartDB.nextId('sanksi_denda', 'id_denda', 'D', 3),
+            window.SmartDB.getPeminjamanList({ status: 'AKTIF' }),
+            window.SmartDB.getInventarisList({ status: 'Dipinjam' })
+        ]);
+
+        if (activeLoans.length === 0) {
+            showToast('Tidak ada transaksi peminjaman aktif', 'info');
+            return;
+        }
+
+        const today = window.DateUtil.todayLocalISO();
+        const loanOptionsHtml = activeLoans.map((l) =>
+            `<option value="${escapeHtml(l.id_peminjaman)}" data-tempo="${escapeHtml(l.tgl_jatuh_tempo)}">${escapeHtml(l.id_peminjaman)} — ${escapeHtml(l.anggota?.nama || l.id_anggota)} (Tempo: ${escapeHtml(l.tgl_jatuh_tempo)})</option>`
+        ).join('');
+
+        const borrowedCopiesHtml = borrowedInv.length === 0
+            ? '<div class="empty-hint">Tidak ada eksemplar berstatus Dipinjam</div>'
+            : borrowedInv.map((c) => `
+                <div class="copy-item-row">
+                    <label class="copy-check-label">
+                        <input type="checkbox" class="chk-return-copy" data-id-buku="${escapeHtml(c.id_buku)}" data-no="${Number(c.no_eksemplar)}" />
+                        <span class="mono u-bold">${escapeHtml(c.id_buku)} #${Number(c.no_eksemplar)}</span>
+                        <span>${escapeHtml(c.katalog_buku?.judul || '')}</span>
+                    </label>
+                    <select class="select ret-copy-cond ret-cond-select" data-key="${escapeHtml(c.id_buku)}#${Number(c.no_eksemplar)}" aria-label="Kondisi fisik buku ${escapeHtml(c.id_buku)}">
+                        <option value="Baik">Baik</option>
+                        <option value="Rusak">Rusak</option>
+                        <option value="Hilang">Hilang</option>
+                    </select>
+                </div>
+            `).join('');
+
+        openModal('Proses Pengembalian & Denda', `
+            <form id="form-new-return">
+                <div class="form-grid-2">
+                    <div class="field-group">
+                        <label class="field-label" for="return-id-input">ID Pengembalian</label>
+                        <input type="text" id="return-id-input" class="input mono" value="${escapeHtml(nextPg)}" required maxlength="10" />
+                    </div>
+                    <div class="field-group">
+                        <label class="field-label" for="return-loan-select">Transaksi Peminjaman Aktif</label>
+                        <select id="return-loan-select" class="select" required>${loanOptionsHtml}</select>
+                    </div>
+                </div>
+                <div class="form-grid-2">
+                    <div class="field-group">
+                        <label class="field-label" for="return-tgl-kembali">Tanggal Kembali</label>
+                        <input type="date" id="return-tgl-kembali" class="input mono" value="${escapeHtml(today)}" required />
+                    </div>
+                    <div class="field-group">
+                        <label class="field-label" for="return-hari-terlambat">Hari Terlambat (Otomatis)</label>
+                        <input type="number" id="return-hari-terlambat" class="input mono" min="0" value="0" required />
+                    </div>
+                </div>
+                <div class="field-group">
+                    <span class="field-label">Eksemplar yang dikembalikan</span>
+                    <div id="return-borrowed-copies-list" class="copy-checklist">${borrowedCopiesHtml}</div>
+                </div>
+                <div class="panel-section">
+                    <label class="copy-check-label u-bold">
+                        <input type="checkbox" id="return-apply-fine-chk" />
+                        <span>Catat sanksi / denda</span>
+                    </label>
+                    <div id="return-fine-fields" class="hidden u-mt-sm">
+                        <div class="form-grid-2">
+                            <input type="text" id="return-denda-id" class="input mono" value="${escapeHtml(nextD)}" placeholder="ID Denda (D006)" maxlength="10" aria-label="ID Denda" />
+                            <input type="number" id="return-denda-jumlah" class="input mono" min="0" step="500" value="0" placeholder="Nominal Rp" aria-label="Nominal Denda" />
+                        </div>
+                        <input type="text" id="return-denda-jenis" class="input u-mt-sm" placeholder="Jenis Sanksi (misal: Keterlambatan 3 Hari)" maxlength="30" aria-label="Jenis Sanksi" />
+                    </div>
+                </div>
+                <button type="submit" class="btn btn-primary u-full">Selesaikan Pengembalian</button>
+            </form>
+        `);
+
+        const retLoanSel = $('return-loan-select');
+        if (idPeminjaman && activeLoans.some((l) => l.id_peminjaman === idPeminjaman)) {
+            retLoanSel.value = idPeminjaman;
+        }
+        retLoanSel.onchange = recomputeLateDays;
+        $('return-tgl-kembali').onchange = recomputeLateDays;
+        $('return-apply-fine-chk').onchange = () => {
+            $('return-fine-fields').classList.toggle('hidden', !$('return-apply-fine-chk').checked);
+        };
+        recomputeLateDays();
+
+        const formNewReturn = $('form-new-return');
+        formNewReturn.onsubmit = (e) => {
+            e.preventDefault();
+            if (!isStaff()) return;
+            const selectedLoanId = retLoanSel.value;
+            if (!selectedLoanId) {
+                showToast('Tidak ada transaksi peminjaman aktif yang dipilih', 'error');
+                return;
+            }
+            const items = Array.from(document.querySelectorAll('.chk-return-copy:checked')).map((el) => {
+                const key = `${el.dataset.idBuku}#${el.dataset.no}`;
+                const condEl = document.querySelector(`.ret-copy-cond[data-key="${CSS.escape(key)}"]`);
+                return {
+                    id_buku: el.dataset.idBuku,
+                    no_eksemplar: Number(el.dataset.no),
+                    kondisi_fisik: condEl ? condEl.value : 'Baik'
+                };
+            });
+            if (items.length === 0) {
+                showToast('Pilih minimal 1 eksemplar yang dikembalikan', 'error');
+                return;
+            }
+            const applyFine = $('return-apply-fine-chk').checked;
+            const denda = applyFine ? {
+                id_denda: $('return-denda-id').value.trim(),
+                jenis_sanksi: $('return-denda-jenis').value.trim() || 'Denda Keterlambatan',
+                jumlah_denda: Number($('return-denda-jumlah').value || 0),
+                status_pembayaran: 'Belum Lunas'
+            } : null;
+
+            withSubmitLock(formNewReturn, async () => {
+                try {
+                    await window.SmartDB.processPengembalian({
+                        id_pengembalian: $('return-id-input').value.trim(),
+                        id_peminjaman: selectedLoanId,
+                        tgl_kembali: $('return-tgl-kembali').value,
+                        hari_terlambat: Number($('return-hari-terlambat').value || 0),
+                        items,
+                        denda
+                    });
+                    closeModal();
+                    showToast('Pengembalian dan detail buku tersimpan', 'success');
+                    await refreshCirculationView();
+                } catch (err) {
+                    showToast(err.message, 'error');
+                }
+            });
+        };
+    } catch (err) {
+        showToast(err.message, 'error');
+    }
 }
 
 // ==================== TAB 2: KATALOG, KATEGORI & INVENTARIS ====================
@@ -1476,9 +1602,14 @@ function renderFinesTable() {
                 ${d.tgl_bayar ? `<div class="mono cell-sub">${escapeHtml(d.tgl_bayar)}</div>` : ''}
             </td>
             <td class="act-col">
-                ${isStaff() && d.status_pembayaran === 'Belum Lunas'
-                    ? `<button type="button" class="btn btn-sm btn-primary" data-action="pay-fine" data-id="${escapeHtml(d.id_denda)}">Tandai Lunas</button>`
-                    : '—'}
+                ${isStaff() ? `
+                    <div class="action-group">
+                        ${d.status_pembayaran === 'Belum Lunas'
+                            ? `<button type="button" class="btn btn-sm btn-primary" data-action="pay-fine" data-id="${escapeHtml(d.id_denda)}">Tandai Lunas</button>`
+                            : ''}
+                        <button type="button" class="btn btn-sm" data-action="edit-fine" data-id="${escapeHtml(d.id_denda)}">Edit</button>
+                    </div>
+                ` : '—'}
             </td>
         </tr>
     `).join('');
@@ -1512,11 +1643,94 @@ async function refreshFinesView() {
 async function handlePayFine(idDenda) {
     try {
         await window.SmartDB.bayarDenda(idDenda);
+        state.returnsCache = null;
         showToast(`Denda ${idDenda} ditandai Lunas`, 'success');
         await refreshFinesView();
     } catch (err) {
         showToast(err.message, 'error');
     }
+}
+
+function openEditFineModal(idDenda) {
+    if (!isStaff()) return;
+    const fine = (Array.isArray(state.finesCache) ? state.finesCache : []).find((d) => d.id_denda === idDenda);
+    if (!fine) {
+        showToast('Data denda tidak ditemukan', 'error');
+        return;
+    }
+
+    openModal(`Edit Denda ${fine.id_denda}`, `
+        <div class="notice-box u-mb-md">
+            <div><strong>${escapeHtml(fine.nama_anggota || '—')}</strong> <span class="mono">(${escapeHtml(fine.id_anggota || '—')})</span></div>
+            <div class="cell-sub">Ref: <span class="mono">${escapeHtml(fine.id_peminjaman)} / ${escapeHtml(fine.id_pengembalian)}</span> • ${escapeHtml(fine.jenis_sanksi || '—')}</div>
+        </div>
+        <form id="form-edit-fine">
+            <div class="field-group">
+                <label class="field-label" for="fine-edit-jumlah">Jumlah Denda (Rp)</label>
+                <input type="number" id="fine-edit-jumlah" class="input mono" min="0" step="1" value="${escapeHtml(Number(fine.jumlah_denda || 0))}" required />
+            </div>
+            <div class="form-grid-2">
+                <div class="field-group">
+                    <label class="field-label" for="fine-edit-status">Status Pembayaran</label>
+                    <select id="fine-edit-status" class="select" required>
+                        <option value="Belum Lunas">Belum Lunas</option>
+                        <option value="Lunas">Lunas</option>
+                    </select>
+                </div>
+                <div class="field-group">
+                    <label class="field-label" for="fine-edit-tgl-bayar">Tanggal Pembayaran</label>
+                    <input type="date" id="fine-edit-tgl-bayar" class="input mono" value="${escapeHtml(fine.tgl_bayar || '')}" />
+                </div>
+            </div>
+            <button type="submit" class="btn btn-primary u-full">Simpan Perubahan</button>
+        </form>
+    `);
+
+    const statusSel = $('fine-edit-status');
+    const tglInput = $('fine-edit-tgl-bayar');
+    statusSel.value = fine.status_pembayaran === 'Lunas' ? 'Lunas' : 'Belum Lunas';
+
+    const syncFineDateField = () => {
+        const isLunas = statusSel.value === 'Lunas';
+        tglInput.required = isLunas;
+        if (isLunas && !tglInput.value) {
+            tglInput.value = fine.tgl_bayar || window.DateUtil.todayLocalISO();
+        }
+    };
+    statusSel.onchange = syncFineDateField;
+    syncFineDateField();
+
+    const form = $('form-edit-fine');
+    form.onsubmit = (e) => {
+        e.preventDefault();
+        const jumlah = Number($('fine-edit-jumlah').value);
+        const status = statusSel.value;
+        const tglBayar = tglInput.value;
+        if (!Number.isFinite(jumlah) || jumlah < 0) {
+            showToast('Jumlah denda tidak boleh bernilai negatif', 'error');
+            return;
+        }
+        if (status === 'Lunas' && !tglBayar) {
+            showToast('Tanggal pembayaran wajib diisi jika status Lunas', 'error');
+            return;
+        }
+        withSubmitLock(form, async () => {
+            try {
+                await window.SmartDB.updateDenda({
+                    id_denda: fine.id_denda,
+                    jumlah_denda: jumlah,
+                    status_pembayaran: status,
+                    tgl_bayar: tglBayar || null
+                });
+                state.returnsCache = null;
+                closeModal();
+                showToast(`Denda ${fine.id_denda} diperbarui`, 'success');
+                await refreshFinesView();
+            } catch (err) {
+                showToast(err.message, 'error');
+            }
+        });
+    };
 }
 
 // ==================== TAB 5: QUERY & LAPORAN ====================
@@ -1677,7 +1891,7 @@ function bindEvents() {
         if (action === 'open-login') {
             openLoginModal();
         } else if (action === 'select-loan') {
-            selectLoanForReturn(btn.dataset.id);
+            openReturnModal(btn.dataset.id);
         } else if (action === 'open-inventaris') {
             openInventarisDrawer(btn.dataset.id, btn.dataset.title);
         } else if (action === 'edit-katalog') {
@@ -1700,6 +1914,8 @@ function bindEvents() {
             handleDeleteStaf(btn.dataset.id);
         } else if (action === 'pay-fine') {
             handlePayFine(btn.dataset.id);
+        } else if (action === 'edit-fine') {
+            openEditFineModal(btn.dataset.id);
         }
     });
 
@@ -1714,8 +1930,7 @@ function bindEvents() {
             document.querySelectorAll('[data-circ-subtab]').forEach((b) => b.classList.toggle('active', b === btn));
             if (!isStaff() && !isMember()) return;
             $('circ-guest-lock').classList.add('hidden');
-            $('circ-loans-wrap').classList.toggle('hidden', state.circSubtab !== 'LOANS');
-            $('circ-returns-wrap').classList.toggle('hidden', state.circSubtab !== 'RETURNS');
+            syncCirculationSubtabUI();
             if (state.circSubtab === 'LOANS') {
                 if (state.loansAllCache === null) {
                     refreshCirculationView().catch((err) => showToast(err.message, 'error'));
@@ -1745,10 +1960,18 @@ function bindEvents() {
     });
 
     $('circ-search-input').oninput = () => {
-        if (state.loansAllCache === null) {
-            refreshCirculationView().catch((err) => showToast(err.message, 'error'));
+        if (state.circSubtab === 'LOANS') {
+            if (state.loansAllCache === null) {
+                refreshCirculationView().catch((err) => showToast(err.message, 'error'));
+            } else {
+                renderLoansTable();
+            }
         } else {
-            renderLoansTable();
+            if (state.returnsCache === null) {
+                refreshCirculationView().catch((err) => showToast(err.message, 'error'));
+            } else {
+                renderReturnsTable();
+            }
         }
     };
     $('catalog-search-input').oninput = debounce(() => refreshCatalogView(), 250);
@@ -1834,63 +2057,6 @@ function bindEvents() {
                 state.selectedLoanCopies.clear();
                 if (loanCopySearch) loanCopySearch.value = '';
                 showToast('Transaksi peminjaman tercatat', 'success');
-                await refreshCirculationView();
-            } catch (err) {
-                showToast(err.message, 'error');
-            }
-        });
-    };
-
-    // Form Pengembalian
-    $('return-loan-select').onchange = recomputeLateDays;
-    $('return-tgl-kembali').onchange = recomputeLateDays;
-    $('return-apply-fine-chk').onchange = () => {
-        $('return-fine-fields').classList.toggle('hidden', !$('return-apply-fine-chk').checked);
-    };
-
-    const formNewReturn = $('form-new-return');
-    formNewReturn.onsubmit = (e) => {
-        e.preventDefault();
-        if (!isStaff()) return;
-        const idPeminjaman = $('return-loan-select').value;
-        if (!idPeminjaman) {
-            showToast('Tidak ada transaksi peminjaman aktif yang dipilih', 'error');
-            return;
-        }
-        const items = Array.from(document.querySelectorAll('.chk-return-copy:checked')).map((el) => {
-            const key = `${el.dataset.idBuku}#${el.dataset.no}`;
-            const condEl = document.querySelector(`.ret-copy-cond[data-key="${CSS.escape(key)}"]`);
-            return {
-                id_buku: el.dataset.idBuku,
-                no_eksemplar: Number(el.dataset.no),
-                kondisi_fisik: condEl ? condEl.value : 'Baik'
-            };
-        });
-        if (items.length === 0) {
-            showToast('Pilih minimal 1 eksemplar yang dikembalikan', 'error');
-            return;
-        }
-        const applyFine = $('return-apply-fine-chk').checked;
-        const denda = applyFine ? {
-            id_denda: $('return-denda-id').value.trim(),
-            jenis_sanksi: $('return-denda-jenis').value.trim() || 'Denda Keterlambatan',
-            jumlah_denda: Number($('return-denda-jumlah').value || 0),
-            status_pembayaran: 'Belum Lunas'
-        } : null;
-
-        withSubmitLock(formNewReturn, async () => {
-            try {
-                await window.SmartDB.processPengembalian({
-                    id_pengembalian: $('return-id-input').value.trim(),
-                    id_peminjaman: idPeminjaman,
-                    tgl_kembali: $('return-tgl-kembali').value,
-                    hari_terlambat: Number($('return-hari-terlambat').value || 0),
-                    items,
-                    denda
-                });
-                $('return-apply-fine-chk').checked = false;
-                $('return-fine-fields').classList.add('hidden');
-                showToast('Pengembalian dan detail buku tersimpan', 'success');
                 await refreshCirculationView();
             } catch (err) {
                 showToast(err.message, 'error');
