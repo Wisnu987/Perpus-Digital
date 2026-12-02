@@ -415,6 +415,19 @@ CREATE TABLE IF NOT EXISTS private.anggota_sessions (
 CREATE INDEX IF NOT EXISTS idx_private_anggota_sessions_expires
     ON private.anggota_sessions(expires_at);
 
+-- Tabel internal pelacakan eksemplar per peminjaman (menjaga skema public tetap 11 tabel)
+CREATE TABLE IF NOT EXISTS private.peminjaman_items (
+    id_peminjaman VARCHAR(10) NOT NULL REFERENCES public.peminjaman(id_peminjaman) ON DELETE CASCADE,
+    id_buku VARCHAR(10) NOT NULL,
+    no_eksemplar SMALLINT NOT NULL,
+    PRIMARY KEY (id_peminjaman, id_buku, no_eksemplar),
+    CONSTRAINT fk_private_peminjaman_items_inv FOREIGN KEY (id_buku, no_eksemplar)
+        REFERENCES public.inventaris(id_buku, no_eksemplar) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_private_peminjaman_items_inv
+    ON private.peminjaman_items(id_buku, no_eksemplar);
+
 -- 2. Helper Verifikasi Sesi & Peran (SECURITY DEFINER, private)
 CREATE OR REPLACE FUNCTION private.require_staf(p_token TEXT)
 RETURNS public.staf
@@ -999,7 +1012,25 @@ BEGIN
                     'hari_terlambat', pg.hari_terlambat
                 )
                 ELSE NULL
-            END
+            END,
+            'items', COALESCE((
+                SELECT jsonb_agg(
+                    jsonb_build_object(
+                        'id_buku', pi.id_buku,
+                        'no_eksemplar', pi.no_eksemplar,
+                        'judul', kb.judul,
+                        'status_ketersediaan', inv.status_ketersediaan,
+                        'kondisi_fisik', inv.kondisi_fisik
+                    )
+                    ORDER BY pi.id_buku, pi.no_eksemplar
+                )
+                FROM private.peminjaman_items pi
+                JOIN public.inventaris inv
+                  ON inv.id_buku = pi.id_buku AND inv.no_eksemplar = pi.no_eksemplar
+                JOIN public.katalog_buku kb
+                  ON kb.id_buku = pi.id_buku
+                WHERE pi.id_peminjaman = p.id_peminjaman
+            ), '[]'::jsonb)
         )
         ORDER BY p.tgl_pinjam DESC, p.id_peminjaman DESC
     ), '[]'::jsonb)
@@ -1622,6 +1653,10 @@ BEGIN
         UPDATE public.inventaris
         SET status_ketersediaan = 'Dipinjam'
         WHERE id_buku = v_id_buku AND no_eksemplar = v_no_eksemplar;
+
+        INSERT INTO private.peminjaman_items (id_peminjaman, id_buku, no_eksemplar)
+        VALUES (p_id_peminjaman, v_id_buku, v_no_eksemplar)
+        ON CONFLICT (id_peminjaman, id_buku, no_eksemplar) DO NOTHING;
     END LOOP;
 
     RETURN v_loan;

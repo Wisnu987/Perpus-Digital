@@ -559,9 +559,13 @@ function renderLoansTable() {
             ? `<button type="button" class="btn btn-sm" data-action="select-loan" data-id="${escapeHtml(l.id_peminjaman)}">Proses Kembali</button>`
             : (l.pengembalian ? `<span class="mono cell-sub">Kembali: ${escapeHtml(l.pengembalian.tgl_kembali)}</span>` : '—');
 
+        const itemsSub = Array.isArray(l.items) && l.items.length > 0
+            ? `<div class="cell-sub mono">${l.items.map((i) => escapeHtml(`${i.id_buku} #${i.no_eksemplar}`)).join(', ')}</div>`
+            : '';
+
         return `
             <tr>
-                <td class="mono u-bold">${escapeHtml(l.id_peminjaman)}</td>
+                <td class="mono u-bold">${escapeHtml(l.id_peminjaman)}${itemsSub}</td>
                 <td><strong>${escapeHtml(l.anggota?.nama || '—')}</strong><div class="mono cell-sub">${escapeHtml(l.id_anggota)}</div></td>
                 <td class="mono">${escapeHtml(l.tgl_pinjam)}</td>
                 <td class="mono">${escapeHtml(l.tgl_jatuh_tempo)}</td>
@@ -791,22 +795,48 @@ async function openReturnModal(idPeminjaman) {
             `<option value="${escapeHtml(l.id_peminjaman)}" data-tempo="${escapeHtml(l.tgl_jatuh_tempo)}">${escapeHtml(l.id_peminjaman)} — ${escapeHtml(l.anggota?.nama || l.id_anggota)} (Tempo: ${escapeHtml(l.tgl_jatuh_tempo)})</option>`
         ).join('');
 
-        const borrowedCopiesHtml = borrowedInv.length === 0
-            ? '<div class="empty-hint">Tidak ada eksemplar berstatus Dipinjam</div>'
-            : borrowedInv.map((c) => `
-                <div class="copy-item-row">
-                    <label class="copy-check-label">
-                        <input type="checkbox" class="chk-return-copy" data-id-buku="${escapeHtml(c.id_buku)}" data-no="${Number(c.no_eksemplar)}" />
-                        <span class="mono u-bold">${escapeHtml(c.id_buku)} #${Number(c.no_eksemplar)}</span>
-                        <span>${escapeHtml(c.katalog_buku?.judul || '')}</span>
-                    </label>
-                    <select class="select ret-copy-cond ret-cond-select" data-key="${escapeHtml(c.id_buku)}#${Number(c.no_eksemplar)}" aria-label="Kondisi fisik buku ${escapeHtml(c.id_buku)}">
-                        <option value="Baik">Baik</option>
-                        <option value="Rusak">Rusak</option>
-                        <option value="Hilang">Hilang</option>
-                    </select>
-                </div>
-            `).join('');
+        const renderReturnCopiesForLoan = (selectedLoanId) => {
+            const listEl = $('return-borrowed-copies-list');
+            if (!listEl) return;
+            const loan = activeLoans.find((l) => l.id_peminjaman === selectedLoanId);
+            const trackedAll = Array.isArray(loan?.items) ? loan.items : [];
+            const isTracked = trackedAll.length > 0;
+            let copies = [];
+            if (isTracked) {
+                const stillBorrowed = trackedAll.filter((i) => i.status_ketersediaan === 'Dipinjam');
+                copies = stillBorrowed.length > 0 ? stillBorrowed : trackedAll;
+            } else {
+                copies = borrowedInv;
+            }
+
+            if (copies.length === 0) {
+                listEl.innerHTML = '<div class="empty-hint">Tidak ada eksemplar berstatus Dipinjam</div>';
+                return;
+            }
+
+            const hintHtml = isTracked
+                ? '<div class="cell-sub">Eksemplar otomatis terdeteksi dari transaksi peminjaman ini.</div>'
+                : '<div class="cell-sub">Transaksi lama tanpa tracking otomatis — pilih eksemplar secara manual.</div>';
+
+            listEl.innerHTML = hintHtml + copies.map((c) => {
+                const judul = c.judul ?? c.katalog_buku?.judul ?? '';
+                const checkedAttr = isTracked ? ' checked' : '';
+                return `
+                    <div class="copy-item-row">
+                        <label class="copy-check-label">
+                            <input type="checkbox" class="chk-return-copy" data-id-buku="${escapeHtml(c.id_buku)}" data-no="${Number(c.no_eksemplar)}"${checkedAttr} />
+                            <span class="mono u-bold">${escapeHtml(c.id_buku)} #${Number(c.no_eksemplar)}</span>
+                            <span>${escapeHtml(judul)}</span>
+                        </label>
+                        <select class="select ret-copy-cond ret-cond-select" data-key="${escapeHtml(c.id_buku)}#${Number(c.no_eksemplar)}" aria-label="Kondisi fisik buku ${escapeHtml(c.id_buku)}">
+                            <option value="Baik">Baik</option>
+                            <option value="Rusak">Rusak</option>
+                            <option value="Hilang">Hilang</option>
+                        </select>
+                    </div>
+                `;
+            }).join('');
+        };
 
         openModal('Proses Pengembalian & Denda', `
             <form id="form-new-return">
@@ -832,7 +862,7 @@ async function openReturnModal(idPeminjaman) {
                 </div>
                 <div class="field-group">
                     <span class="field-label">Eksemplar yang dikembalikan</span>
-                    <div id="return-borrowed-copies-list" class="copy-checklist">${borrowedCopiesHtml}</div>
+                    <div id="return-borrowed-copies-list" class="copy-checklist"></div>
                 </div>
                 <div class="panel-section">
                     <label class="copy-check-label u-bold">
@@ -855,12 +885,16 @@ async function openReturnModal(idPeminjaman) {
         if (idPeminjaman && activeLoans.some((l) => l.id_peminjaman === idPeminjaman)) {
             retLoanSel.value = idPeminjaman;
         }
-        retLoanSel.onchange = recomputeLateDays;
+        retLoanSel.onchange = () => {
+            recomputeLateDays();
+            renderReturnCopiesForLoan(retLoanSel.value);
+        };
         $('return-tgl-kembali').onchange = recomputeLateDays;
         $('return-apply-fine-chk').onchange = () => {
             $('return-fine-fields').classList.toggle('hidden', !$('return-apply-fine-chk').checked);
         };
         recomputeLateDays();
+        renderReturnCopiesForLoan(retLoanSel.value);
 
         const formNewReturn = $('form-new-return');
         formNewReturn.onsubmit = (e) => {
